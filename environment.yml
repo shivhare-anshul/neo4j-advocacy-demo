@@ -1,0 +1,10 @@
+name: neo4j-demo
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.10
+  - pip
+  - pip:
+    - neo4j==5.25.0
+
