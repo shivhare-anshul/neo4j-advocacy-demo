@@ -8,9 +8,19 @@ It creates a small graph of users, movies, and genres, then runs queries to:
 - Generate movie recommendations based on similar users
 
 Author: Neo4j Advocacy Challenge Submission
+
+Libraries Used:
+    - os: Standard library for accessing environment variables (NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD)
+    - neo4j.GraphDatabase: Official Neo4j Python driver for connecting to Neo4j database
+      Purpose: Provides connection management, session handling, and Cypher query execution
 """
 
+# Standard library import: Used to read environment variables for Neo4j connection credentials
 import os
+
+# Neo4j Python driver: Official library for connecting to Neo4j graph database
+# GraphDatabase: Main class that provides driver creation and connection management
+# Purpose: Enables Python applications to connect to Neo4j, execute Cypher queries, and manage transactions
 from neo4j import GraphDatabase
 
 
@@ -41,15 +51,31 @@ def get_driver():
         >>> driver = get_driver()
         >>> session = driver.session()
     """
+    # Variable: uri - Stores the Neo4j connection URI (e.g., "bolt://localhost:7687" or "neo4j+s://...")
+    # Purpose: Specifies the network address and protocol for connecting to Neo4j database
     uri = os.environ.get("NEO4J_URI")
+    
+    # Variable: user - Stores the Neo4j username (typically "neo4j")
+    # Purpose: Authentication credential for Neo4j database access
     user = os.environ.get("NEO4J_USER")
+    
+    # Variable: password - Stores the Neo4j password
+    # Purpose: Authentication credential for Neo4j database access
     password = os.environ.get("NEO4J_PASSWORD")
 
+    # Validation: Check if all required environment variables are set
+    # Purpose: Ensure connection credentials are available before attempting to connect
     if not uri or not user or not password:
         raise RuntimeError(
             "NEO4J_URI, NEO4J_USER, and NEO4J_PASSWORD must be set as environment variables."
         )
 
+    # Function: GraphDatabase.driver() - Creates a Neo4j driver instance
+    # Purpose: Establishes a connection pool to Neo4j database
+    # Parameters:
+    #   - uri: Connection string (protocol + address)
+    #   - auth: Tuple of (username, password) for authentication
+    # Returns: Driver object that can create sessions for executing queries
     return GraphDatabase.driver(uri, auth=(user, password))
 
 
@@ -80,10 +106,21 @@ def clear_demo_data(tx):
         >>> with driver.session() as session:
         ...     session.execute_write(clear_demo_data)
     """
-    # Delete all demo nodes and their relationships
-    # Using separate queries as Neo4j driver requires one statement per query
+    # Function: tx.run() - Executes a Cypher query within a transaction
+    # Purpose: Sends Cypher query to Neo4j database for execution
+    # Note: Neo4j driver requires one Cypher statement per tx.run() call
+    
+    # Query 1: Delete all DemoUser nodes and their relationships
+    # DETACH DELETE: Removes node and all its relationships in one operation
+    # Purpose: Clean up user nodes before creating fresh demo data
     tx.run("MATCH (u:DemoUser) DETACH DELETE u")
+    
+    # Query 2: Delete all DemoMovie nodes and their relationships
+    # Purpose: Clean up movie nodes before creating fresh demo data
     tx.run("MATCH (m:DemoMovie) DETACH DELETE m")
+    
+    # Query 3: Delete all DemoGenre nodes and their relationships
+    # Purpose: Clean up genre nodes before creating fresh demo data
     tx.run("MATCH (g:DemoGenre) DETACH DELETE g")
 
 
@@ -191,14 +228,22 @@ def movies_liked_by_user(tx, user_name: str):
     Query Pattern:
         (User {name: "Alice"})-[:LIKED]->(Movie)
     """
+    # Variable: result - Result object returned by tx.run()
+    # Purpose: Contains query results that can be iterated to access records
+    # Type: neo4j.Result (iterable collection of records)
     result = tx.run(
         """
         MATCH (u:DemoUser {name: $name})-[:LIKED]->(m:DemoMovie)
         RETURN m.title AS title
         ORDER BY title
         """,
-        name=user_name,
+        name=user_name,  # Parameter binding: Safely injects user_name into Cypher query
     )
+    
+    # List comprehension: Extracts "title" field from each record in result
+    # Purpose: Converts Neo4j result records into a Python list of strings
+    # Variable: record - Individual result record from Neo4j query
+    # record["title"] - Accesses the "title" field from the record
     return [record["title"] for record in result]
 
 
@@ -235,6 +280,8 @@ def similar_users(tx, user_name: str):
         (TargetUser)-[:LIKED]->(Movie)<-[:LIKED]-(SimilarUser)
         WHERE SimilarUser <> TargetUser
     """
+    # Variable: result - Query result containing similar user names
+    # Purpose: Stores records returned by Cypher query matching users with common movie preferences
     result = tx.run(
         """
         MATCH (u:DemoUser {name: $name})-[:LIKED]->(m:DemoMovie)<-[:LIKED]-(other:DemoUser)
@@ -242,8 +289,11 @@ def similar_users(tx, user_name: str):
         RETURN DISTINCT other.name AS name
         ORDER BY name
         """,
-        name=user_name,
+        name=user_name,  # Parameter binding: Prevents Cypher injection, safely passes user name
     )
+    
+    # List comprehension: Extracts user names from query results
+    # Purpose: Converts Neo4j records into Python list of user name strings
     return [record["name"] for record in result]
 
 
@@ -296,6 +346,8 @@ def recommendations_for_user(tx, user_name: str):
         - Use more sophisticated algorithms (e.g., PageRank, GDS algorithms)
         - Filter by popularity, recency, etc.
     """
+    # Variable: result - Query result containing recommended movie titles
+    # Purpose: Stores records from collaborative filtering query that finds movies liked by similar users
     result = tx.run(
         """
         MATCH (u:DemoUser {name: $name})-[:LIKED]->(m:DemoMovie)
@@ -305,8 +357,11 @@ def recommendations_for_user(tx, user_name: str):
         RETURN DISTINCT rec.title AS title
         ORDER BY title
         """,
-        name=user_name,
+        name=user_name,  # Parameter binding: Safely injects user name into query
     )
+    
+    # List comprehension: Extracts movie titles from recommendation query results
+    # Purpose: Converts Neo4j result records into Python list of recommended movie title strings
     return [record["title"] for record in result]
 
 
@@ -364,45 +419,75 @@ def run_demo():
         this to accept command-line arguments or make it configurable.
     """
     # Step 1: Establish connection to Neo4j database
+    # Variable: driver - Neo4j driver instance that manages connection pool
+    # Purpose: Provides connection management and session creation capabilities
+    # Function: get_driver() - Creates driver from environment variables
     driver = get_driver()
 
     try:
         # Step 2: Create a session for executing queries
+        # Function: driver.session() - Creates a new database session
+        # Purpose: Session provides transaction management and query execution context
+        # Context manager (with): Automatically closes session when done, even on errors
         with driver.session() as session:
             # Step 3: Clear any existing demo data to ensure clean state
+            # Function: session.execute_write() - Executes write transaction (modifies database)
+            # Purpose: Ensures we start with a clean slate, removes old demo data
+            # Function: clear_demo_data() - Deletes all demo nodes and relationships
             print("Clearing previous demo data...")
             session.execute_write(clear_demo_data)
             
             # Step 4: Create fresh demo graph with sample data
+            # Function: session.execute_write() - Executes write transaction
+            # Purpose: Creates new demo graph data (users, movies, genres, relationships)
+            # Function: create_demo_graph() - Creates sample graph structure
             print("Creating demo graph...")
             session.execute_write(create_demo_graph)
             print("Demo graph created successfully!\n")
 
             # Step 5: Set target user for demonstration queries
+            # Variable: target_user - String containing the user name to query
+            # Purpose: Centralized configuration for which user to demonstrate queries on
             target_user = "Alice"
             
             # Step 6: Query 1 - Find movies liked by the target user
+            # Function: session.execute_read() - Executes read-only transaction (queries data)
+            # Purpose: Retrieves data without modifying the database
+            # Function: movies_liked_by_user() - Queries movies connected via LIKED relationship
+            # Variable: liked - List of movie title strings that the user has liked
             print(f"=== Movies liked by {target_user} ===")
             liked = session.execute_read(movies_liked_by_user, target_user)
             if liked:
+                # Loop: Iterates through list of liked movie titles
+                # Variable: title - Individual movie title string from the list
                 for title in liked:
                     print(f"- {title}")
             else:
                 print(f"No movies found for {target_user}")
             
             # Step 7: Query 2 - Find users with similar taste
+            # Function: session.execute_read() - Read-only transaction
+            # Function: similar_users() - Finds users who share at least one liked movie
+            # Variable: sims - List of user name strings with similar preferences
             print(f"\n=== Users with similar taste to {target_user} ===")
             sims = session.execute_read(similar_users, target_user)
             if sims:
+                # Loop: Iterates through list of similar user names
+                # Variable: name - Individual user name string from the list
                 for name in sims:
                     print(f"- {name}")
             else:
                 print(f"No similar users found for {target_user}")
             
             # Step 8: Query 3 - Generate recommendations
+            # Function: session.execute_read() - Read-only transaction
+            # Function: recommendations_for_user() - Implements collaborative filtering algorithm
+            # Variable: recs - List of recommended movie title strings
             print(f"\n=== Recommended movies for {target_user} ===")
             recs = session.execute_read(recommendations_for_user, target_user)
             if recs:
+                # Loop: Iterates through list of recommended movie titles
+                # Variable: title - Individual recommended movie title string
                 for title in recs:
                     print(f"- {title}")
             else:
@@ -416,6 +501,9 @@ def run_demo():
     
     finally:
         # Step 9: Always close the driver connection, even if errors occur
+        # Function: driver.close() - Closes all connections in the driver's connection pool
+        # Purpose: Ensures proper cleanup of database resources, prevents connection leaks
+        # finally block: Guarantees this runs even if exceptions occur in try block
         driver.close()
         print("Database connection closed.")
 
